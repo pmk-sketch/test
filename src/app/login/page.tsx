@@ -1,97 +1,159 @@
 'use client';
 
 import { useState } from 'react';
-import { supabase } from '@/lib/supabase';
 import { useRouter } from 'next/navigation';
-import { motion } from 'framer-motion';
-import { LogIn, UserPlus } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { LogIn, User, Lock, Delete } from 'lucide-react';
+import { useStudent } from '@/context/StudentContext';
 
-export default function AuthPage() {
-    const [email, setEmail] = useState('');
-    const [password, setPassword] = useState('');
+/**
+ * 학생들을 위한 핀번호 로그인 페이지입니다.
+ * 1단계: 이름 입력
+ * 2단계: 4~6자리 핀번호 입력
+ */
+export default function LoginPage() {
+    const [step, setStep] = useState(1); // 1: 이름 입력, 2: 핀번호 입력
+    const [name, setName] = useState('');
+    const [pin, setPin] = useState('');
     const [loading, setLoading] = useState(false);
-    const [isSignUp, setIsSignUp] = useState(false);
+
     const router = useRouter();
+    const { login } = useStudent();
 
-    const handleAuth = async (e: React.FormEvent) => {
+    // 이름 입력 후 핀번호 단계로 이동
+    const handleNextStep = (e: React.FormEvent) => {
         e.preventDefault();
-        setLoading(true);
+        if (name.trim()) setStep(2);
+    };
 
-        try {
-            if (isSignUp) {
-                const { error } = await supabase.auth.signUp({ email, password });
-                if (error) throw error;
-                alert('이메일 확인 링크를 보냈어요! 확인 후 로그인해주세요.');
-            } else {
-                const { error } = await supabase.auth.signInWithPassword({ email, password });
-                if (error) throw error;
-                router.push('/');
-                router.refresh();
-            }
-        } catch (error: any) {
-            alert(error.message || '인증 오류가 발생했습니다.');
-        } finally {
-            setLoading(false);
+    // 핀번호 버튼 클릭 핸들러
+    const handlePinClick = (num: string) => {
+        if (pin.length < 6) setPin(prev => prev + num);
+    };
+
+    // 지우기 버튼 핸들러
+    const handleDelete = () => {
+        setPin(prev => prev.slice(0, -1));
+    };
+
+    // 실제 로그인 처리
+    const handleLogin = async () => {
+        if (pin.length < 4) {
+            alert('핀번호는 최소 4자리여야 해요.');
+            return;
         }
+
+        setLoading(true);
+        const success = await login(name, pin);
+
+        if (success) {
+            router.push('/');
+            router.refresh();
+        } else {
+            alert('이름이나 핀번호가 맞지 않아요. 다시 확인해볼까요?');
+            setPin(''); // 실패 시 핀번호 초기화
+        }
+        setLoading(false);
     };
 
     return (
-        <div className="flex flex-col items-center justify-center space-y-8 py-12">
-            <motion.div
-                initial={{ opacity: 0, scale: 0.9 }}
-                animate={{ opacity: 1, scale: 1 }}
-                className="diary-card p-8 w-full max-w-sm space-y-6"
-            >
-                <div className="text-center space-y-2">
-                    <h2 className="text-2xl font-bold">{isSignUp ? '반가워요!' : '다시 만났네요!'}</h2>
-                    <p className="text-sm text-[#8B735B]">
-                        {isSignUp ? '북대일리에서 소중한 책 읽기를 시작해요' : '오늘의 독서 기록을 남겨볼까요?'}
-                    </p>
-                </div>
-
-                <form onSubmit={handleAuth} className="space-y-4">
-                    <div className="space-y-2">
-                        <label className="text-sm font-semibold ml-1">이메일</label>
-                        <input
-                            type="email"
-                            required
-                            className="w-full border border-[#E0DCC8] rounded-xl p-3 outline-none focus:ring-2 focus:ring-[#8FA998]"
-                            placeholder="example@email.com"
-                            value={email}
-                            onChange={(e) => setEmail(e.target.value)}
-                        />
-                    </div>
-                    <div className="space-y-2">
-                        <label className="text-sm font-semibold ml-1">비밀번호</label>
-                        <input
-                            type="password"
-                            required
-                            className="w-full border border-[#E0DCC8] rounded-xl p-3 outline-none focus:ring-2 focus:ring-[#8FA998]"
-                            placeholder="••••••••"
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                        />
-                    </div>
-
-                    <button
-                        disabled={loading}
-                        className="w-full bg-[#5D4037] text-white p-4 rounded-xl font-bold flex items-center justify-center gap-2 hover:bg-[#4E342E] transition-all"
+        <div className="flex flex-col items-center justify-center min-h-[60vh] py-8">
+            <AnimatePresence mode="wait">
+                {step === 1 ? (
+                    // 1단계: 이름 입력 화면
+                    <motion.div
+                        key="name-step"
+                        initial={{ opacity: 0, x: 20 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        exit={{ opacity: 0, x: -20 }}
+                        className="w-full max-w-sm space-y-8"
                     >
-                        {loading ? '잠시만요...' : (
-                            isSignUp ? <><UserPlus className="w-5 h-5" /> 시작하기</> : <><LogIn className="w-5 h-5" /> 로그인</>
-                        )}
-                    </button>
-                </form>
+                        <div className="text-center space-y-3">
+                            <div className="bg-[#8FA998] w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
+                                <User className="text-white w-8 h-8" />
+                            </div>
+                            <h2 className="text-2xl font-bold text-[#5D4037]">반가워요!</h2>
+                            <p className="text-[#8B735B]">이름을 알려주세요.</p>
+                        </div>
 
-                <div className="text-center">
-                    <button
-                        onClick={() => setIsSignUp(!isSignUp)}
-                        className="text-sm text-[#8FA998] hover:underline"
+                        <form onSubmit={handleNextStep} className="space-y-4">
+                            <input
+                                autoFocus
+                                type="text"
+                                className="w-full p-4 text-center text-xl font-bold border-2 border-[#E0DCC8] rounded-2xl outline-none focus:border-[#8FA998] transition-colors"
+                                placeholder="이름 입력"
+                                value={name}
+                                onChange={(e) => setName(e.target.value)}
+                            />
+                            <button
+                                type="submit"
+                                disabled={!name}
+                                className="w-full bg-[#5D4037] text-white p-4 rounded-xl font-bold flex items-center justify-center gap-2 hover:bg-[#4E342E] transition-all disabled:opacity-50"
+                            >
+                                다음으로 <LogIn className="w-5 h-5" />
+                            </button>
+                        </form>
+                    </motion.div>
+                ) : (
+                    // 2단계: 핀번호 입력 화면 (키패드 포함)
+                    <motion.div
+                        key="pin-step"
+                        initial={{ opacity: 0, x: 20 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        exit={{ opacity: 0, x: -20 }}
+                        className="w-full max-w-sm space-y-8"
                     >
-                        {isSignUp ? '이미 계정이 있나요? 로그인' : '처음이신가요? 회원가입'}
-                    </button>
-                </div>
-            </motion.div>
+                        <div className="text-center space-y-3">
+                            <h2 className="text-2xl font-bold text-[#5D4037]">{name} 학생,</h2>
+                            <p className="text-[#8B735B]">비밀번호(핀번호)를 입력해주세요.</p>
+
+                            {/* 입력된 핀번호 표시 (점으로) */}
+                            <div className="flex justify-center gap-4 py-4">
+                                {[...Array(6)].map((_, i) => (
+                                    <div
+                                        key={i}
+                                        className={`w-4 h-4 rounded-full border-2 border-[#E0DCC8] ${i < pin.length ? 'bg-[#8FA998] border-[#8FA998]' : 'bg-transparent'}`}
+                                    />
+                                ))}
+                            </div>
+                        </div>
+
+                        {/* 숫자 키패드 */}
+                        <div className="grid grid-cols-3 gap-4">
+                            {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((num) => (
+                                <button
+                                    key={num}
+                                    onClick={() => handlePinClick(num)}
+                                    className="p-4 text-2xl font-bold bg-white border border-[#E0DCC8] rounded-xl hover:bg-[#F0EBE0] active:scale-95 transition-all text-[#5D4037]"
+                                >
+                                    {num}
+                                </button>
+                            ))}
+                            <button onClick={() => setStep(1)} className="p-4 text-sm font-bold text-[#8B735B] hover:underline">취소</button>
+                            <button
+                                onClick={() => handlePinClick('0')}
+                                className="p-4 text-2xl font-bold bg-white border border-[#E0DCC8] rounded-xl hover:bg-[#F0EBE0] active:scale-95 transition-all text-[#5D4037]"
+                            >
+                                0
+                            </button>
+                            <button
+                                onClick={handleDelete}
+                                className="p-4 flex items-center justify-center bg-[#F0EBE0] rounded-xl hover:bg-[#E0DCC8]"
+                            >
+                                <Delete className="w-6 h-6 text-[#5D4037]" />
+                            </button>
+                        </div>
+
+                        <button
+                            disabled={loading || pin.length < 4}
+                            onClick={handleLogin}
+                            className="w-full bg-[#8FA998] text-white p-5 rounded-2xl font-bold text-lg shadow-lg hover:brightness-105 active:scale-95 transition-all disabled:opacity-50"
+                        >
+                            {loading ? '확인 중...' : '입력 완료 ✨'}
+                        </button>
+                    </motion.div>
+                )}
+            </AnimatePresence>
         </div>
     );
 }

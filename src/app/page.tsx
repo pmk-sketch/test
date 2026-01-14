@@ -2,101 +2,134 @@
 
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { BookOpen, Calendar, Edit3, Award, MessageCircle } from 'lucide-react';
+import { BookOpen, Calendar, Edit3, Award } from 'lucide-react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
-import { useAuth } from '@/components/AuthProvider';
+// 학생 인증 정보를 사용하기 위해 Hook을 가져옵니다.
+import { useStudent } from '@/context/StudentContext';
 import SplineHero from '@/components/SplineHero';
 
+/**
+ * 앱의 메인 화면(대시보드)입니다.
+ * 학생의 독서 통계, 최근 기록, 완독 현황 등을 한눈에 보여줍니다.
+ */
 export default function Home() {
-  const { user } = useAuth();
+  // 핀번호 로그인을 통해 저장된 학생 정보를 가져옵니다.
+  const { student, loading: authLoading } = useStudent();
+
   const [logs, setLogs] = useState<any[]>([]);
   const [stats, setStats] = useState({ streak: 0, totalBooks: 0, totalChars: 0 });
   const [latestBook, setLatestBook] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
+  // 학생 정보가 있으면 데이터베이스에서 기록을 가져옵니다.
   useEffect(() => {
-    if (user) {
+    if (student) {
       const fetchData = async () => {
-        // 1. 최근 기록 가져오기
-        const { data: logsData } = await supabase
-          .from('reading_logs')
-          .select('*, books(title)')
-          .eq('user_id', user.id)
-          .order('created_at', { ascending: false })
-          .limit(5);
+        setLoading(true);
+        try {
+          // 1. 최근 독서 기록 5개 가져오기
+          const { data: logsData } = await supabase
+            .from('reading_logs')
+            .select('*, books(title)')
+            .eq('student_id', student.id) // student_id로 필터링
+            .order('created_at', { ascending: false })
+            .limit(5);
 
-        if (logsData) setLogs(logsData);
+          if (logsData) setLogs(logsData);
 
-        // 2. 통계 계산을 위한 전체 날짜 데이터와 책 데이터 가져오기
-        const { data: allLogs } = await supabase
-          .from('reading_logs')
-          .select('read_date, thoughts')
-          .eq('user_id', user.id)
-          .order('read_date', { ascending: false });
+          // 2. 통계 데이터 계산 (스트릭, 총 권수 등)
+          const { data: allLogs } = await supabase
+            .from('reading_logs')
+            .select('read_date, thoughts')
+            .eq('student_id', student.id)
+            .order('read_date', { ascending: false });
 
-        const { count: bookCount } = await supabase
-          .from('books')
-          .select('*', { count: 'exact', head: true })
-          .eq('user_id', user.id);
+          const { count: bookCount } = await supabase
+            .from('books')
+            .select('*', { count: 'exact', head: true })
+            .eq('student_id', student.id);
 
-        // 3. 최근에 읽고 있는/완료한 책 가져오기 (리뷰 작성용) - status 상관없이 가장 최근 책
-        const { data: recentBooks } = await supabase
-          .from('books')
-          .select('*')
-          .eq('user_id', user.id)
-          .order('created_at', { ascending: false })
-          .limit(1);
+          // 3. 가장 최근에 읽은 책 (독후감 작성 유도용)
+          const { data: recentBooks } = await supabase
+            .from('books')
+            .select('*')
+            .eq('student_id', student.id)
+            .order('created_at', { ascending: false })
+            .limit(1);
 
-        if (recentBooks && recentBooks.length > 0) {
-          setLatestBook(recentBooks[0]);
-        }
-
-        if (allLogs) {
-          // 스트릭 계산 (간단한 버전: 오늘부터 거꾸로 연속된 날짜 체크)
-          let streak = 0;
-          const uniqueDates = Array.from(new Set(allLogs.map(l => l.read_date)));
-          const today = new Date().toISOString().split('T')[0];
-
-          let checkDate = new Date();
-          // 만약 마지막 기록이 어제나 오늘인 경우에만 스트릭 시작
-          for (let i = 0; i < uniqueDates.length; i++) {
-            const dateStr = checkDate.toISOString().split('T')[0];
-            if (uniqueDates.includes(dateStr)) {
-              streak++;
-              checkDate.setDate(checkDate.getDate() - 1);
-            } else if (i === 0 && dateStr === today) {
-              // 오늘 기록이 없으면 어제부터 체크
-              checkDate.setDate(checkDate.getDate() - 1);
-              continue;
-            } else {
-              break;
-            }
+          if (recentBooks && recentBooks.length > 0) {
+            setLatestBook(recentBooks[0]);
           }
 
-          // 총 글자 수 계산
-          const totalChars = allLogs.reduce((acc, curr) => acc + (curr.thoughts?.length || 0), 0);
+          if (allLogs) {
+            // 연속 독서일(스트릭) 계산
+            let streak = 0;
+            const uniqueDates = Array.from(new Set(allLogs.map(l => l.read_date)));
+            const today = new Date().toISOString().split('T')[0];
 
-          setStats({
-            streak,
-            totalBooks: bookCount || 0,
-            totalChars
-          });
+            let checkDate = new Date();
+            for (let i = 0; i < uniqueDates.length; i++) {
+              const dateStr = checkDate.toISOString().split('T')[0];
+              if (uniqueDates.includes(dateStr)) {
+                streak++;
+                checkDate.setDate(checkDate.getDate() - 1);
+              } else if (i === 0 && dateStr === today) {
+                checkDate.setDate(checkDate.getDate() - 1);
+                continue;
+              } else {
+                break;
+              }
+            }
+
+            // 총 기록한 글자 수 계산
+            const totalChars = allLogs.reduce((acc, curr) => acc + (curr.thoughts?.length || 0), 0);
+
+            setStats({
+              streak,
+              totalBooks: bookCount || 0,
+              totalChars
+            });
+          }
+        } catch (err) {
+          console.error('데이터 불러오기 실패:', err);
+        } finally {
+          setLoading(false);
         }
-
-        setLoading(false);
       };
       fetchData();
     } else {
-      setLoading(false);
+      // 로그인 정보가 없으면 로딩 종료
+      if (!authLoading) setLoading(false);
     }
-  }, [user]);
+  }, [student, authLoading]);
+
+  // 로그인하지 않은 경우 보여줄 화면
+  if (!authLoading && !student) {
+    return (
+      <div className="flex flex-col items-center justify-center py-20 space-y-6 text-center">
+        <div className="bg-[#F0EBE0] p-8 rounded-full">
+          <BookOpen className="w-16 h-16 text-[#5D4037]" />
+        </div>
+        <div>
+          <h2 className="text-2xl font-bold text-[#5D4037]">반가워요!</h2>
+          <p className="text-[#8B735B] mt-2">나만의 독서 일기를 쓰기 위해 로그인이 필요해요.</p>
+        </div>
+        <Link href="/login">
+          <button className="bg-[#5D4037] text-white px-8 py-4 rounded-2xl font-bold shadow-lg hover:scale-105 transition-all">
+            로그인하러 가기 ✨
+          </button>
+        </Link>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-8 py-4">
-      {/* 3D Hero Section */}
+      {/* 귀여운 3D 캐릭터가 있는 히어로 영역 */}
       <SplineHero />
 
-      {/* 요약 대시보드 카드 */}
+      {/* 요약 통계 카드 영역 */}
       <section className="grid grid-cols-2 gap-4">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
@@ -124,26 +157,6 @@ export default function Home() {
         </motion.div>
       </section>
 
-      {/* 친구들과 함께하기 배너 */}
-      <Link href="/class">
-        <motion.section
-          whileHover={{ scale: 1.02 }}
-          className="diary-card p-4 bg-[#5D4037] text-white flex items-center justify-between cursor-pointer"
-        >
-          <div className="flex items-center gap-3">
-            <div className="bg-[#F3E5AB] p-2 rounded-lg">
-              {/* Users icon imported from lucide-react */}
-              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5D4037" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>
-            </div>
-            <div>
-              <h3 className="font-bold">우리 반 도서관 가기</h3>
-              <p className="text-xs text-[#E0DCC8]">친구들과 독서 기록을 공유해보세요</p>
-            </div>
-          </div>
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6" /></svg>
-        </motion.section>
-      </Link>
-
       {/* 누적 성취 보드 (글자 수) */}
       <motion.section
         initial={{ opacity: 0 }}
@@ -162,14 +175,14 @@ export default function Home() {
         </div>
       </motion.section>
 
-      {/* 최근 활동 / 기록하기 버튼 가이드 */}
+      {/* 최근 활동 목록 영역 */}
       <section className="space-y-4">
         <div className="flex justify-between items-center px-2">
-          <h2 className="text-xl font-bold flex items-center gap-2">
+          <h2 className="text-xl font-bold flex items-center gap-2 text-[#5D4037]">
             <Edit3 className="w-5 h-5" />
             최근 나의 기록
           </h2>
-          <button className="text-sm text-[#8B735B] hover:underline underline-offset-4">모두 보기</button>
+          <Link href="/library" className="text-sm text-[#8B735B] hover:underline underline-offset-4">모두 보기</Link>
         </div>
 
         {loading ? (
@@ -204,6 +217,7 @@ export default function Home() {
             ))}
           </div>
         ) : (
+          // 기록이 없을 때 보여줄 안내
           <Link href="/write">
             <motion.div
               whileHover={{ scale: 1.02 }}
@@ -219,15 +233,15 @@ export default function Home() {
         )}
       </section>
 
-      {/* 완독 축하 / 독후감 작성 유도 세션 */}
+      {/* 완독 책이 있을 때 독후감 작성을 권유하는 배너 */}
       {latestBook && (
-        <section className="diary-card p-6 bg-[#FDFBF7] relative overflow-hidden">
+        <section className="diary-card p-6 bg-[#FDFBF7] relative overflow-hidden border border-[#E0DCC8]">
           <div className="relative z-10 flex items-start gap-4">
             <div className="bg-[#F3E5AB] p-3 rounded-xl rotate-3 shadow-sm">
               <Award className="w-8 h-8 text-[#5D4037]" />
             </div>
             <div>
-              <h3 className="text-lg font-bold">
+              <h3 className="text-lg font-bold text-[#5D4037]">
                 {latestBook.status === 'completed'
                   ? `축하해요! '${latestBook.title}'를 다 읽으셨네요`
                   : `'${latestBook.title}'를 흥미롭게 읽고 계시군요!`}
@@ -240,7 +254,6 @@ export default function Home() {
               </Link>
             </div>
           </div>
-          {/* 장식용 말풍선 느낌 */}
           <div className="absolute -bottom-4 -right-4 w-24 h-24 bg-[#8FA998]/10 rounded-full blur-2xl" />
         </section>
       )}
