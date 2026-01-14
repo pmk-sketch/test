@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+:root {
+  --background: #F5F5DC;
+  /* 웜톤 베이지 배경 */
+  --foreground: #5D4037;
+  /* 연한 브라운 텍스트 */
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: 'Inter', sans-serif;
+  /* 나중에 손글씨 폰트로 교체 가능 */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* 포근한 일기장 느낌의 커스텀 스타일 */
+.diary-card {
+  background: #FDFBF7;
+  border: 1px solid #E0DCC8;
+  border-radius: 1.5rem;
+  box-shadow: 0 4px 6px -1px rgba(93, 64, 55, 0.1);
+}
+
+.hand-drawn-border {
+  border: 2px solid #5D4037;
+  border-radius: 255px 15px 225px 15px/15px 225px 15px 255px;
+}
